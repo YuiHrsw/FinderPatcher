@@ -1,84 +1,91 @@
-//
-//  FinderSync.swift
-//  MenuProvider
-//
-//  Created by gangchen on 2026/2/7.
-//
-
 import Cocoa
 import FinderSync
 
 class FinderSync: FIFinderSync {
 
-    var myFolderURL = URL(fileURLWithPath: "/Users/Shared/MySyncExtension Documents")
-    
     override init() {
         super.init()
-        
-        NSLog("FinderSync() launched from %@", Bundle.main.bundlePath as NSString)
-        
-        // Set up the directory we are syncing.
-        FIFinderSyncController.default().directoryURLs = [self.myFolderURL]
-        
-        // Set up images for our badge identifiers. For demonstration purposes, this uses off-the-shelf images.
-        FIFinderSyncController.default().setBadgeImage(NSImage(named: NSImage.colorPanelName)!, label: "Status One" , forBadgeIdentifier: "One")
-        FIFinderSyncController.default().setBadgeImage(NSImage(named: NSImage.cautionName)!, label: "Status Two", forBadgeIdentifier: "Two")
+        FIFinderSyncController.default().directoryURLs = [URL(fileURLWithPath: "/")]
     }
+
+    // MARK: - 菜单构建
     
-    // MARK: - Primary Finder Sync protocol methods
-    
-    override func beginObservingDirectory(at url: URL) {
-        // The user is now seeing the container's contents.
-        // If they see it in more than one view at a time, we're only told once.
-        NSLog("beginObservingDirectoryAtURL: %@", url.path as NSString)
-    }
-    
-    
-    override func endObservingDirectory(at url: URL) {
-        // The user is no longer seeing the container's contents.
-        NSLog("endObservingDirectoryAtURL: %@", url.path as NSString)
-    }
-    
-    override func requestBadgeIdentifier(for url: URL) {
-        NSLog("requestBadgeIdentifierForURL: %@", url.path as NSString)
-        
-        // For demonstration purposes, this picks one of our two badges, or no badge at all, based on the filename.
-        let whichBadge = abs(url.path.hash) % 3
-        let badgeIdentifier = ["", "One", "Two"][whichBadge]
-        FIFinderSyncController.default().setBadgeIdentifier(badgeIdentifier, for: url)
-    }
-    
-    // MARK: - Menu and toolbar item support
-    
-    override var toolbarItemName: String {
-        return "FinderSy"
-    }
-    
-    override var toolbarItemToolTip: String {
-        return "FinderSy: Click the toolbar item for a menu."
-    }
-    
-    override var toolbarItemImage: NSImage {
-        return NSImage(named: NSImage.cautionName)!
-    }
-    
-    override func menu(for menuKind: FIMenuKind) -> NSMenu {
-        // Produce a menu for the extension.
+    override func menu(for menuKind: FIMenuKind) -> NSMenu? {
         let menu = NSMenu(title: "")
-        menu.addItem(withTitle: "Example Menu Item", action: #selector(sampleAction(_:)), keyEquivalent: "")
+
+        let newFileItem = NSMenuItem(title: "新建文件", action: nil, keyEquivalent: "")
+        
+        let subMenu = NSMenu()
+        subMenu.addItem(withTitle: "纯文本文件 (.txt)", action: #selector(createNewTxt(_:)), keyEquivalent: "")
+        subMenu.addItem(withTitle: "Markdown (.md)", action: #selector(createNewMd(_:)), keyEquivalent: "")
+        newFileItem.submenu = subMenu
+        menu.addItem(newFileItem)
+
+        menu.addItem(withTitle: "使用 VSCode 打开", action: #selector(openInVSCode(_:)), keyEquivalent: "")
+
+        menu.addItem(withTitle: "在终端中打开", action: #selector(openInTerminal(_:)), keyEquivalent: "")
+
         return menu
     }
+
+    // MARK: - 动作响应 (执行 ZSH)
     
-    @IBAction func sampleAction(_ sender: AnyObject?) {
-        let target = FIFinderSyncController.default().targetedURL()
-        let items = FIFinderSyncController.default().selectedItemURLs()
-        
-        let item = sender as! NSMenuItem
-        NSLog("sampleAction: menu item: %@, target = %@, items = ", item.title as NSString, target!.path as NSString)
-        for obj in items! {
-            NSLog("    %@", obj.path as NSString)
-        }
+    /// 生成带递增逻辑的新建文件脚本
+    private func createNewFile(name: String, ext: String) {
+        let script = """
+        filename="\(name)"
+        ext="\(ext)"
+        if [[ ! -a "$filename.$ext" ]]; then
+            touch "$filename.$ext"
+        else
+            i=2
+            while [[ -a "$filename $i.$ext" ]]; do
+                let i++
+            done
+            touch "$filename $i.$ext"
+        fi
+        """
+        runShell(script)
     }
 
-}
+    @objc func createNewTxt(_ sender: NSMenuItem) {
+        createNewFile(name: "untitled", ext: "txt")
+    }
 
+    @objc func createNewMd(_ sender: NSMenuItem) {
+        createNewFile(name: "untitled", ext: "md")
+    }
+
+    @objc func openInVSCode(_ sender: NSMenuItem) {
+        // 获取选中的路径，如果没有选中则获取当前文件夹路径
+        let path = getTargetPaths().first ?? ""
+        runShell("open -a 'Visual Studio Code' '\(path)'")
+    }
+
+    @objc func openInTerminal(_ sender: NSMenuItem) {
+        let path = getTargetPaths().first ?? ""
+        runShell("open -a Terminal '\(path)'")
+    }
+
+    // MARK: - 通用辅助方法
+
+    /// 执行 ZSH 脚本的核心函数
+    private func runShell(_ script: String) {
+        // 获取当前 Finder 窗口所在的目录
+        guard let targetURL = FIFinderSyncController.default().targetedURL() else { return }
+        
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/bin/zsh")
+        
+        // 在目标目录下执行脚本
+        process.currentDirectoryURL = targetURL
+        process.arguments = ["-c", script]
+        
+        try? process.run()
+    }
+
+    /// 获取选中的文件路径数组
+    private func getTargetPaths() -> [String] {
+        return FIFinderSyncController.default().selectedItemURLs()?.map { $0.path } ?? []
+    }
+}

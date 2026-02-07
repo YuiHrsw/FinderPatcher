@@ -7,7 +7,25 @@
 		<key>FinderPatcher.xcscheme_^#shared#^_</key>
 		<dict>
 			<key>orderHint</key>
+			<integer>1</integer>
+		</dict>
+		<key>MenuProvider.xcscheme_^#shared#^_</key>
+		<dict>
+			<key>orderHint</key>
 			<integer>0</integer>
+		</dict>
+	</dict>
+	<key>SuppressBuildableAutocreation</key>
+	<dict>
+		<key>58C29A232F3674EA0060C8A4</key>
+		<dict>
+			<key>primary</key>
+			<true/>
+		</dict>
+		<key>58C29A352F3674FE0060C8A4</key>
+		<dict>
+			<key>primary</key>
+			<true/>
 		</dict>
 	</dict>
 </dict>
