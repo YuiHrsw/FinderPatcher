@@ -8,83 +8,94 @@ class FinderSync: FIFinderSync {
         FIFinderSyncController.default().directoryURLs = [URL(fileURLWithPath: "/")]
     }
 
+    // 1. 定义后缀映射表 (按顺序对应 tag)
+    private let extensions = ["txt", "md", "docx", "xlsx", "pptx"]
+
     // MARK: - 菜单构建
     
     override func menu(for menuKind: FIMenuKind) -> NSMenu? {
         let menu = NSMenu(title: "")
-
-        let newFileItem = NSMenuItem(title: "新建文件", action: nil, keyEquivalent: "")
+        let selectedItems = FIFinderSyncController.default().selectedItemURLs() ?? []
         
-        let subMenu = NSMenu()
-        subMenu.addItem(withTitle: "纯文本文件 (.txt)", action: #selector(createNewTxt(_:)), keyEquivalent: "")
-        subMenu.addItem(withTitle: "Markdown (.md)", action: #selector(createNewMd(_:)), keyEquivalent: "")
-        newFileItem.submenu = subMenu
-        menu.addItem(newFileItem)
+        if !isSelectingFiles(items: selectedItems) {
+            let newFileItem = NSMenuItem(title: "新建文件", action: nil, keyEquivalent: "")
+            let subMenu = NSMenu()
+            
+            for (index, ext) in extensions.enumerated() {
+                let item = NSMenuItem(title: "\(ext) 文件",
+                                     action: #selector(handleNewFile(_:)),
+                                     keyEquivalent: "")
+                item.tag = index
+                subMenu.addItem(item)
+            }
+            
+            newFileItem.submenu = subMenu
+            menu.addItem(newFileItem)
+        }
 
         menu.addItem(withTitle: "使用 VSCode 打开", action: #selector(openInVSCode(_:)), keyEquivalent: "")
 
-        menu.addItem(withTitle: "在终端中打开", action: #selector(openInTerminal(_:)), keyEquivalent: "")
+        if !isSelectingFiles(items: selectedItems) {
+             menu.addItem(withTitle: "在终端中打开", action: #selector(openInTerminal(_:)), keyEquivalent: "")
+        }
+        
+        menu.addItem(withTitle: "拷贝路径名称", action: #selector(copyPathToClipboard(_:)), keyEquivalent: "")
 
         return menu
     }
 
-    // MARK: - 动作响应 (执行 ZSH)
-    
-    /// 生成带递增逻辑的新建文件脚本
-    private func createNewFile(name: String, ext: String) {
-        let script = """
-        filename="\(name)"
-        ext="\(ext)"
-        if [[ ! -a "$filename.$ext" ]]; then
-            touch "$filename.$ext"
-        else
-            i=2
-            while [[ -a "$filename $i.$ext" ]]; do
-                let i++
-            done
-            touch "$filename $i.$ext"
-        fi
-        """
-        runShell(script)
+    @objc func handleNewFile(_ sender: NSMenuItem) {
+        guard sender.tag >= 0 && sender.tag < extensions.count else { return }
+        let ext = extensions[sender.tag]
+        createNewFile(name: "untitled", ext: ext)
     }
 
-    @objc func createNewTxt(_ sender: NSMenuItem) {
-        createNewFile(name: "untitled", ext: "txt")
+    private func isSelectingFiles(items: [URL]) -> Bool {
+        guard !items.isEmpty else { return false }
+        for url in items {
+            var isDirectory: ObjCBool = false
+            if FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory) {
+                if !isDirectory.boolValue { return true }
+            }
+        }
+        return false
     }
 
-    @objc func createNewMd(_ sender: NSMenuItem) {
-        createNewFile(name: "untitled", ext: "md")
+    @objc func copyPathToClipboard(_ sender: NSMenuItem) {
+        let urls = FIFinderSyncController.default().selectedItemURLs() ?? []
+        let targetURLs = urls.isEmpty ? [FIFinderSyncController.default().targetedURL()].compactMap { $0 } : urls
+        let pathString = targetURLs.map { $0.path }.joined(separator: "\n")
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.setString(pathString, forType: .string)
     }
 
     @objc func openInVSCode(_ sender: NSMenuItem) {
-        // 获取选中的路径，如果没有选中则获取当前文件夹路径
-        let path = getTargetPaths().first ?? ""
+        let path = getTargetPaths().first ?? FIFinderSyncController.default().targetedURL()?.path ?? ""
         runShell("open -a 'Visual Studio Code' '\(path)'")
     }
 
     @objc func openInTerminal(_ sender: NSMenuItem) {
-        let path = getTargetPaths().first ?? ""
+        let path = getTargetPaths().first ?? FIFinderSyncController.default().targetedURL()?.path ?? ""
         runShell("open -a Terminal '\(path)'")
     }
 
-    // MARK: - 通用辅助方法
-
-    /// 执行 ZSH 脚本的核心函数
-    private func runShell(_ script: String) {
-        // 获取当前 Finder 窗口所在的目录
-        guard let targetURL = FIFinderSyncController.default().targetedURL() else { return }
+    private func createNewFile(name: String, ext: String) {
+        let unixTimestamp = Int(Date().timeIntervalSince1970)
+        let fullFileName = "\(name)_\(unixTimestamp).\(ext)"
         
+        runShell("touch \"\(fullFileName)\"")
+    }
+
+    private func runShell(_ script: String) {
+        guard let targetURL = FIFinderSyncController.default().targetedURL() else { return }
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/bin/zsh")
-        
-        // 在目标目录下执行脚本
         process.currentDirectoryURL = targetURL
         process.arguments = ["-c", script]
-        
         try? process.run()
     }
 
-    /// 获取选中的文件路径数组
     private func getTargetPaths() -> [String] {
         return FIFinderSyncController.default().selectedItemURLs()?.map { $0.path } ?? []
     }
