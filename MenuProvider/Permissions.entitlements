@@ -12,7 +12,8 @@
     </array>
     <key>com.apple.security.temporary-exception.files.home-relative-path.read-write</key>
     <array>
-        <string>/</string>
+        <string>/.config/FinderPatcher/</string>
+        <string>.config/FinderPatcher/</string>
     </array>
     <key>com.apple.security.automation.apple-events</key>
     <true/>
